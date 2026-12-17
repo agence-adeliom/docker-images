@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check Docker Hub for new Redis minor versions and update build_redis.yml's matrix."""
+"""Check Docker Hub for new Redis minor versions and add them to redis/versions.json (read by build_redis.yml)."""
 
 import json
 import re
@@ -8,14 +8,14 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-WORKFLOW_FILE = Path(__file__).resolve().parent.parent / "workflows" / "build_redis.yml"
+# Not build_redis.yml itself: GITHUB_TOKEN may not push changes to .github/workflows/.
+VERSIONS_FILE = Path(__file__).resolve().parents[2] / "redis" / "versions.json"
 # Read tags from the registry API, not from the hub.docker.com web API: the latter answers
 # 403 Forbidden to GitHub-hosted runners (anti-bot filtering), so this check never ran.
 REGISTRY = "https://registry-1.docker.io"
 TOKEN_URL = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/redis:pull"
 TAGS_URL = REGISTRY + "/v2/library/redis/tags/list?n=1000"
 USER_AGENT = "agence-adeliom-docker-images/redis-version-check"
-VERSION_LINE_RE = re.compile(r'(version:\s*\[)([^\]]*)(\])')
 MINOR_TAG_RE = re.compile(r'^(\d+)\.(\d+)-alpine$')
 
 
@@ -51,17 +51,13 @@ def fetch_available_minor_versions():
 
 
 def main():
-    content = WORKFLOW_FILE.read_text()
-    match = VERSION_LINE_RE.search(content)
-    if not match:
-        print("Could not find the redis matrix version line", file=sys.stderr)
-        sys.exit(1)
-
     current_versions = [
-        tuple(int(part) for part in v.strip().strip('"').split("."))
-        for v in match.group(2).split(",")
-        if v.strip()
+        tuple(int(part) for part in v.split("."))
+        for v in json.loads(VERSIONS_FILE.read_text())
     ]
+    if not current_versions:
+        print(f"No Redis version found in {VERSIONS_FILE}", file=sys.stderr)
+        sys.exit(1)
     minimum_version = min(current_versions)
 
     available_versions = fetch_available_minor_versions()
@@ -76,8 +72,7 @@ def main():
 
     merged_versions = sorted(set(current_versions) | new_versions)
     rendered = ", ".join(f'"{major}.{minor}"' for major, minor in merged_versions)
-    updated_content = content[: match.start()] + f"version: [{rendered}]" + content[match.end():]
-    WORKFLOW_FILE.write_text(updated_content)
+    VERSIONS_FILE.write_text(f"[{rendered}]\n")
 
     added = ", ".join(f"{major}.{minor}" for major, minor in sorted(new_versions))
     print(f"Added Redis version(s): {added}")

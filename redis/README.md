@@ -28,8 +28,10 @@ Use at your own risk and always test thoroughly before deploying to production.
 | `adeliom/redis:6.2`       | `6.2`         | `amd64/arm64`|
 | `adeliom/redis:7.0`       | `7.0`         | `amd64/arm64`|
 | `adeliom/redis:7.2`       | `7.2`         | `amd64/arm64`|
+| `adeliom/redis:8.0`       | `8.0`         | `amd64/arm64`|
 | `adeliom/redis:8.2`       | `8.2`         | `amd64/arm64`|
 | `adeliom/redis:8.10`      | `8.10`        | `amd64/arm64`|
+| `adeliom/redis:8.12`      | `8.12`        | `amd64/arm64`|
 | `adeliom/redis:latest`    | `8.10`        | `amd64/arm64`|
 
 ## Specific Image Versions

@@ -24,7 +24,7 @@ Sources de vérité : `.github/workflows/build_php.yml` (matrices `matrix.versio
 
 ## Redis
 
-Versions : 6.2, 7.0, 7.2, 7.4, 8.2, 8.4 (cibles `redis@X.Y` dans le `Makefile` racine et `redis/Makefile`). Détection de nouvelles versions mineures automatisée par `.github/scripts/update_redis_versions.py` (cron `check_redis_versions.yml`).
+Versions : 6.2, 7.0, 7.2, 7.4, 8.0, 8.2, 8.4, 8.6, 8.8, 8.10, 8.12. La liste fait foi dans `redis/versions.json`, lu par `build_redis.yml` ; les cibles `redis@X.Y` du `Makefile` racine et de `redis/Makefile` n'en couvrent qu'une partie. Détection de nouvelles versions mineures automatisée par `.github/scripts/update_redis_versions.py` (cron `check_redis_versions.yml`), qui modifie `redis/versions.json` et ouvre une PR. La liste n'est pas dans le workflow lui-même, car le `GITHUB_TOKEN` n'a pas le droit de pousser dans `.github/workflows/`.
 
 ## Composants embarqués dans les images PHP
 

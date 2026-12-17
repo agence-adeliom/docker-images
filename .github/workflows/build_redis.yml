@@ -32,12 +32,25 @@ permissions:
   packages: write
 
 jobs:
+  # The version list lives in redis/versions.json, not in this file: check_redis_versions.yml
+  # updates it, and GITHUB_TOKEN is not allowed to push changes to .github/workflows/.
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.read.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read Redis versions
+        id: read
+        run: echo "versions=$(jq -c . redis/versions.json)" >> "$GITHUB_OUTPUT"
+
   redis:
+    needs: [versions]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        version: ["6.2", "7.0", "7.2", "7.4", "8.2", "8.4", "8.6", "8.8", "8.10"]
+        version: ${{ fromJSON(needs.versions.outputs.versions) }}
     steps:
       - uses: actions/checkout@v4
         with:
