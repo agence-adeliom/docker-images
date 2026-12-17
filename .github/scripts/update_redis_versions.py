@@ -4,26 +4,49 @@
 import json
 import re
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 WORKFLOW_FILE = Path(__file__).resolve().parent.parent / "workflows" / "build_redis.yml"
-TAGS_URL = "https://hub.docker.com/v2/repositories/library/redis/tags?page_size=100"
+# Read tags from the registry API, not from the hub.docker.com web API: the latter answers
+# 403 Forbidden to GitHub-hosted runners (anti-bot filtering), so this check never ran.
+REGISTRY = "https://registry-1.docker.io"
+TOKEN_URL = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/redis:pull"
+TAGS_URL = REGISTRY + "/v2/library/redis/tags/list?n=1000"
+USER_AGENT = "agence-adeliom-docker-images/redis-version-check"
 VERSION_LINE_RE = re.compile(r'(version:\s*\[)([^\]]*)(\])')
 MINOR_TAG_RE = re.compile(r'^(\d+)\.(\d+)-alpine$')
 
 
+def fetch_json(url, token=None):
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response), response.headers.get("Link")
+
+
+def next_page_url(link_header):
+    # The registry paginates with a header like: Link: </v2/...?last=x&n=1000>; rel="next"
+    if not link_header:
+        return None
+    match = re.search(r'<([^>]+)>;\s*rel="next"', link_header)
+    return urllib.parse.urljoin(REGISTRY, match.group(1)) if match else None
+
+
 def fetch_available_minor_versions():
+    token = fetch_json(TOKEN_URL)[0]["token"]
     versions = set()
     url = TAGS_URL
     while url:
-        with urllib.request.urlopen(url) as response:
-            payload = json.load(response)
-        for result in payload.get("results", []):
-            match = MINOR_TAG_RE.match(result["name"])
+        payload, link_header = fetch_json(url, token)
+        for tag in payload.get("tags") or []:
+            match = MINOR_TAG_RE.match(tag)
             if match:
                 versions.add((int(match.group(1)), int(match.group(2))))
-        url = payload.get("next")
+        url = next_page_url(link_header)
     return versions
 
 
