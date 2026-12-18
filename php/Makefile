@@ -19,6 +19,10 @@ help: ## Show this help message
 # Variables
 PHP_VERSION ?= 8.4
 VARIATION ?= cli
+# Exact patch release of the base image, read from versions.json (frankenphp has its own entry)
+PHP_PATCH_KEY = $(if $(filter frankenphp%,$(VARIATION)),frankenphp,php)
+PHP_PATCH ?= $(shell jq -r --arg v '$(PHP_VERSION)' --arg k '$(PHP_PATCH_KEY)' '.[$$v][$$k] // empty' versions.json)
+PHP_VERSIONS := $(shell jq -r 'keys[]' versions.json)
 IMAGE_NAME := adeliom/php
 REGISTRY ?= docker.io
 IMAGE_PREFIX ?= adeliom
@@ -31,6 +35,7 @@ build: ## Build PHP image locally
 	$(eval DOCKERFILE := Dockerfile.$(VARIATION))
 	docker build \
 		--build-arg PHP_VERSION=$(PHP_VERSION) \
+		--build-arg PHP_PATCH=$(PHP_PATCH) \
 		--build-arg REGISTRY=$(REGISTRY) \
 		-t $(IMAGE_NAME):$(PHP_VERSION)-$(VARIATION) \
 		-f $(DOCKERFILE) .
@@ -42,6 +47,7 @@ build-nc: ## Build without cache
 	docker build \
 		--no-cache \
 		--build-arg PHP_VERSION=$(PHP_VERSION) \
+		--build-arg PHP_PATCH=$(PHP_PATCH) \
 		--build-arg REGISTRY=$(REGISTRY) \
 		-t $(IMAGE_NAME):$(PHP_VERSION)-$(VARIATION) \
 		-f $(DOCKERFILE) .
@@ -58,7 +64,7 @@ build-all-variants: ## Build all variants for a specific PHP version
 
 build-all: ## Build all PHP versions and variants
 	@echo "$(BLUE)Building all PHP versions and variants...$(NC)"
-	@for version in 8.1 8.2 8.3 8.4; do \
+	@for version in $(PHP_VERSIONS); do \
 		for variant in cli fpm apache nginx caddy frankenphp; do \
 			if [ -f "Dockerfile.$$variant" ]; then \
 				$(MAKE) build PHP_VERSION=$$version VARIATION=$$variant; \

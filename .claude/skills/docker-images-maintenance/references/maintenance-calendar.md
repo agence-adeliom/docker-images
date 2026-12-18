@@ -25,7 +25,7 @@ Objectif : éviter que les images dérivent en silence (CVE non patchées, versi
 ## Trimestriel
 
 - 🔲 Revue de la matrice de versions PHP supportées (voir `versions-matrix.md`) :
-  - Une nouvelle version mineure PHP est-elle sortie et doit être ajoutée (Dockerfiles + matrices `build_php.yml` + cibles `Makefile` racine et `php/Makefile`) ?
+  - Une nouvelle version mineure PHP est-elle sortie et doit être ajoutée (entrée dans `php/versions.json` + cibles du `Makefile` racine) ?
   - Une version PHP est-elle proche de l'EOL (https://www.php.net/supported-versions.php) et doit être annoncée en dépréciation aux clients avant retrait ?
 - 🔲 Revue des images de base : les tags `-alpine`/`-fpm-alpine`/`-cli-alpine` suivent-ils toujours une version d'Alpine maintenue (pas EOL) ? Idem pour la base Debian de `dunglas/frankenphp`.
 - 🔲 Revue des extensions PHP installées (`install-php-extensions ...` dans `Dockerfile.frankenphp`, équivalent pour les autres variantes) : toujours nécessaires, pas de nouvelle extension à ajouter suite à une demande client récurrente ?

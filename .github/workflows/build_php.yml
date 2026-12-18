@@ -42,13 +42,31 @@ permissions:
   packages: write
 
 jobs:
+  # The PHP versions live in php/versions.json, not in this file: each minor version maps to the exact
+  # patch release its base image is pulled at (php:X.Y.Z-*-alpine, dunglas/frankenphp:phpX.Y.Z).
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      minors: ${{ steps.versions.outputs.minors }}
+      patches: ${{ steps.versions.outputs.patches }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read php/versions.json
+        id: versions
+        run: |
+          echo "minors=$(jq -c 'keys' php/versions.json)" >> "$GITHUB_OUTPUT"
+          echo "patches=$(jq -c . php/versions.json)" >> "$GITHUB_OUTPUT"
+
   frankenphp:
     runs-on: ubuntu-latest
+    needs: [versions]
     if: ${{ inputs.variant_filter == 'all' || inputs.variant_filter == 'frankenphp' }}
+    env:
+      PHP_PATCH: ${{ fromJSON(needs.versions.outputs.patches)[matrix.version].frankenphp }}
     strategy:
       fail-fast: false
       matrix:
-        version: ["8.2", "8.3", "8.4", "8.5"]
+        version: ${{ fromJSON(needs.versions.outputs.minors) }}
         variant: [frankenphp]
     steps:
       - uses: actions/checkout@v6
@@ -116,6 +134,7 @@ jobs:
             ${{ steps.tags.outputs.tags }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
+            PHP_PATCH=${{ env.PHP_PATCH }}
             REGISTRY=${{ inputs.registry }}
             TAG_VERSION=${{ steps.get_tag.outputs.tag }}
       - name: Test image
@@ -124,7 +143,7 @@ jobs:
           TAG="${{ steps.tags.outputs.tags }}"
           PHP_V="$(docker run --rm "$TAG" php -v)"
           echo "$PHP_V"
-          echo "$PHP_V" | grep -q "PHP ${{ matrix.version }}"
+          echo "$PHP_V" | grep -q "PHP ${PHP_PATCH} "
           docker run --rm "$TAG" composer --version
           set +x
           MODULES="$(docker run --rm "$TAG" php -m)"
@@ -146,17 +165,20 @@ jobs:
             ${{ steps.tags.outputs.tags }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
+            PHP_PATCH=${{ env.PHP_PATCH }}
             REGISTRY=${{ inputs.registry }}
             TAG_VERSION=${{ steps.get_tag.outputs.tag }}
 
   frankenphp-wkhtmltopdf:
     runs-on: ubuntu-latest
-    needs: [frankenphp]
+    needs: [versions, frankenphp]
     if: ${{ (inputs.variant_filter == 'all' || inputs.variant_filter == 'frankenphp') && !inputs.skip_wkhtmltopdf }}
+    env:
+      PHP_PATCH: ${{ fromJSON(needs.versions.outputs.patches)[matrix.version].frankenphp }}
     strategy:
       fail-fast: false
       matrix:
-        version: ["8.2", "8.3", "8.4", "8.5"]
+        version: ${{ fromJSON(needs.versions.outputs.minors) }}
         variant: [frankenphp-wkhtmltopdf]
     steps:
       - uses: actions/checkout@v4
@@ -232,7 +254,7 @@ jobs:
           TAG="${{ steps.tags.outputs.tags }}"
           PHP_V="$(docker run --rm "$TAG" php -v)"
           echo "$PHP_V"
-          echo "$PHP_V" | grep -q "PHP ${{ matrix.version }}"
+          echo "$PHP_V" | grep -q "PHP ${PHP_PATCH} "
           docker run --rm "$TAG" composer --version
           docker run --rm "$TAG" wkhtmltopdf --version
           set +x
@@ -260,11 +282,14 @@ jobs:
 
   base:
     runs-on: ubuntu-latest
+    needs: [versions]
     if: ${{ contains(fromJSON('["all", "base", "caddy", "nginx", "apache"]'), inputs.variant_filter) }}
+    env:
+      PHP_PATCH: ${{ fromJSON(needs.versions.outputs.patches)[matrix.version].php }}
     strategy:
       fail-fast: false
       matrix:
-        version: ["8.2", "8.3", "8.4", "8.5"]
+        version: ${{ fromJSON(needs.versions.outputs.minors) }}
         variant: [cli, fpm]
     steps:
       - uses: actions/checkout@v6
@@ -332,6 +357,7 @@ jobs:
             ${{ steps.tags.outputs.tags }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
+            PHP_PATCH=${{ env.PHP_PATCH }}
             REGISTRY=${{ inputs.registry }}
             TAG_VERSION=${{ steps.get_tag.outputs.tag }}
 
@@ -341,7 +367,7 @@ jobs:
           TAG="${{ steps.tags.outputs.tags }}"
           PHP_V="$(docker run --rm "$TAG" php -v)"
           echo "$PHP_V"
-          echo "$PHP_V" | grep -q "PHP ${{ matrix.version }}"
+          echo "$PHP_V" | grep -q "PHP ${PHP_PATCH} "
           docker run --rm "$TAG" composer --version
           set +x
           MODULES="$(docker run --rm "$TAG" php -m)"
@@ -363,17 +389,20 @@ jobs:
             ${{ steps.tags.outputs.tags }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
+            PHP_PATCH=${{ env.PHP_PATCH }}
             REGISTRY=${{ inputs.registry }}
             TAG_VERSION=${{ steps.get_tag.outputs.tag }}
 
   wkhtmltopdf:
     runs-on: ubuntu-latest
-    needs: [base]
+    needs: [versions, base]
     if: ${{ contains(fromJSON('["all", "base", "caddy", "nginx", "apache"]'), inputs.variant_filter) && !inputs.skip_wkhtmltopdf }}
+    env:
+      PHP_PATCH: ${{ fromJSON(needs.versions.outputs.patches)[matrix.version].php }}
     strategy:
       fail-fast: false
       matrix:
-        version: ["8.2", "8.3", "8.4", "8.5"]
+        version: ${{ fromJSON(needs.versions.outputs.minors) }}
         variant: [fpm-wkhtmltopdf, cli-wkhtmltopdf]
     steps:
       - uses: actions/checkout@v6
@@ -448,7 +477,7 @@ jobs:
           TAG="${{ steps.tags.outputs.tags }}"
           PHP_V="$(docker run --rm "$TAG" php -v)"
           echo "$PHP_V"
-          echo "$PHP_V" | grep -q "PHP ${{ matrix.version }}"
+          echo "$PHP_V" | grep -q "PHP ${PHP_PATCH} "
           docker run --rm "$TAG" composer --version
           docker run --rm "$TAG" wkhtmltopdf --version
           set +x
@@ -476,12 +505,14 @@ jobs:
 
   caddy:
     runs-on: ubuntu-latest
-    needs: [base]
+    needs: [versions, base]
     if: ${{ inputs.variant_filter == 'all' || inputs.variant_filter == 'caddy' }}
+    env:
+      PHP_PATCH: ${{ fromJSON(needs.versions.outputs.patches)[matrix.version].php }}
     strategy:
       fail-fast: false
       matrix:
-        version: ["8.2", "8.3", "8.4", "8.5"]
+        version: ${{ fromJSON(needs.versions.outputs.minors) }}
         variant: [caddy]
     steps:
       - uses: actions/checkout@v6
@@ -558,7 +589,7 @@ jobs:
           TAG="${{ steps.tags.outputs.tags }}"
           PHP_V="$(docker run --rm "$TAG" php -v)"
           echo "$PHP_V"
-          echo "$PHP_V" | grep -q "PHP ${{ matrix.version }}"
+          echo "$PHP_V" | grep -q "PHP ${PHP_PATCH} "
           docker run --rm "$TAG" composer --version
           set +x
           MODULES="$(docker run --rm "$TAG" php -m)"
@@ -585,12 +616,14 @@ jobs:
 
   caddy-wkhtmltopdf:
     runs-on: ubuntu-latest
-    needs: [base, wkhtmltopdf]
+    needs: [versions, base, wkhtmltopdf]
     if: ${{ (inputs.variant_filter == 'all' || inputs.variant_filter == 'caddy') && !inputs.skip_wkhtmltopdf }}
+    env:
+      PHP_PATCH: ${{ fromJSON(needs.versions.outputs.patches)[matrix.version].php }}
     strategy:
       fail-fast: false
       matrix:
-        version: ["8.2", "8.3", "8.4", "8.5"]
+        version: ${{ fromJSON(needs.versions.outputs.minors) }}
         variant: [caddy-wkhtmltopdf]
     steps:
       - uses: actions/checkout@v4
@@ -667,7 +700,7 @@ jobs:
           TAG="${{ steps.tags.outputs.tags }}"
           PHP_V="$(docker run --rm "$TAG" php -v)"
           echo "$PHP_V"
-          echo "$PHP_V" | grep -q "PHP ${{ matrix.version }}"
+          echo "$PHP_V" | grep -q "PHP ${PHP_PATCH} "
           docker run --rm "$TAG" composer --version
           docker run --rm "$TAG" wkhtmltopdf --version
           set +x
@@ -695,12 +728,14 @@ jobs:
 
   nginx:
     runs-on: ubuntu-latest
-    needs: [base]
+    needs: [versions, base]
     if: ${{ inputs.variant_filter == 'all' || inputs.variant_filter == 'nginx' }}
+    env:
+      PHP_PATCH: ${{ fromJSON(needs.versions.outputs.patches)[matrix.version].php }}
     strategy:
       fail-fast: false
       matrix:
-        version: ["8.2", "8.3", "8.4", "8.5"]
+        version: ${{ fromJSON(needs.versions.outputs.minors) }}
         variant: [nginx]
     steps:
       - uses: actions/checkout@v6
@@ -775,7 +810,7 @@ jobs:
           TAG="${{ steps.tags.outputs.tags }}"
           PHP_V="$(docker run --rm "$TAG" php -v)"
           echo "$PHP_V"
-          echo "$PHP_V" | grep -q "PHP ${{ matrix.version }}"
+          echo "$PHP_V" | grep -q "PHP ${PHP_PATCH} "
           docker run --rm "$TAG" composer --version
           set +x
           MODULES="$(docker run --rm "$TAG" php -m)"
@@ -802,12 +837,14 @@ jobs:
 
   nginx-wkhtmltopdf:
     runs-on: ubuntu-latest
-    needs: [base, wkhtmltopdf]
+    needs: [versions, base, wkhtmltopdf]
     if: ${{ (inputs.variant_filter == 'all' || inputs.variant_filter == 'nginx') && !inputs.skip_wkhtmltopdf }}
+    env:
+      PHP_PATCH: ${{ fromJSON(needs.versions.outputs.patches)[matrix.version].php }}
     strategy:
       fail-fast: false
       matrix:
-        version: ["8.2", "8.3", "8.4", "8.5"]
+        version: ${{ fromJSON(needs.versions.outputs.minors) }}
         variant: [nginx-wkhtmltopdf]
     steps:
       - uses: actions/checkout@v4
@@ -882,7 +919,7 @@ jobs:
           TAG="${{ steps.tags.outputs.tags }}"
           PHP_V="$(docker run --rm "$TAG" php -v)"
           echo "$PHP_V"
-          echo "$PHP_V" | grep -q "PHP ${{ matrix.version }}"
+          echo "$PHP_V" | grep -q "PHP ${PHP_PATCH} "
           docker run --rm "$TAG" composer --version
           docker run --rm "$TAG" wkhtmltopdf --version
           set +x
@@ -910,12 +947,14 @@ jobs:
 
   apache:
     runs-on: ubuntu-latest
-    needs: [base]
+    needs: [versions, base]
     if: ${{ inputs.variant_filter == 'all' || inputs.variant_filter == 'apache' }}
+    env:
+      PHP_PATCH: ${{ fromJSON(needs.versions.outputs.patches)[matrix.version].php }}
     strategy:
       fail-fast: false
       matrix:
-        version: ["8.2", "8.3", "8.4", "8.5"]
+        version: ${{ fromJSON(needs.versions.outputs.minors) }}
         variant: [apache]
     steps:
       - uses: actions/checkout@v6
@@ -991,7 +1030,7 @@ jobs:
           TAG="${{ steps.tags.outputs.tags }}"
           PHP_V="$(docker run --rm "$TAG" php -v)"
           echo "$PHP_V"
-          echo "$PHP_V" | grep -q "PHP ${{ matrix.version }}"
+          echo "$PHP_V" | grep -q "PHP ${PHP_PATCH} "
           docker run --rm "$TAG" composer --version
           set +x
           MODULES="$(docker run --rm "$TAG" php -m)"
@@ -1018,12 +1057,14 @@ jobs:
 
   apache-wkhtmltopdf:
     runs-on: ubuntu-latest
-    needs: [base, wkhtmltopdf]
+    needs: [versions, base, wkhtmltopdf]
     if: ${{ (inputs.variant_filter == 'all' || inputs.variant_filter == 'apache') && !inputs.skip_wkhtmltopdf }}
+    env:
+      PHP_PATCH: ${{ fromJSON(needs.versions.outputs.patches)[matrix.version].php }}
     strategy:
       fail-fast: false
       matrix:
-        version: ["8.2", "8.3", "8.4", "8.5"]
+        version: ${{ fromJSON(needs.versions.outputs.minors) }}
         variant: [apache-wkhtmltopdf]
     steps:
       - uses: actions/checkout@v4
@@ -1099,7 +1140,7 @@ jobs:
           TAG="${{ steps.tags.outputs.tags }}"
           PHP_V="$(docker run --rm "$TAG" php -v)"
           echo "$PHP_V"
-          echo "$PHP_V" | grep -q "PHP ${{ matrix.version }}"
+          echo "$PHP_V" | grep -q "PHP ${PHP_PATCH} "
           docker run --rm "$TAG" composer --version
           docker run --rm "$TAG" wkhtmltopdf --version
           set +x
