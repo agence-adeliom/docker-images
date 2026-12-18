@@ -59,6 +59,7 @@ jobs:
     uses: ./.github/workflows/build_php.yml
     secrets: inherit
     with:
+      artifact_prefix: dockerhub-
       image: ${{ inputs.image }}
       registry: ${{ inputs.registry }}
       image_suffix: ${{ inputs.image_suffix }}
@@ -72,6 +73,7 @@ jobs:
     uses: ./.github/workflows/build_php.yml
     secrets: inherit
     with:
+      artifact_prefix: ghcr-
       image: ${{ inputs.image }}
       registry: ${{ inputs.registry }}
       image_suffix: ${{ inputs.image_suffix }}

@@ -33,6 +33,11 @@ on:
         required: false
         type: boolean
         default: false
+      artifact_prefix:
+        description: 'Prefix of the image artifacts passed between jobs, unique per call of this workflow in a run'
+        required: false
+        type: string
+        default: ''
     outputs:
       repository:
         value: ${{ jobs.base-images.repository.outputs.REPOSITORY }}
@@ -151,6 +156,27 @@ jobs:
             echo "$MODULES" | grep -qi "$ext" || { echo "Missing module: $ext"; exit 1; }
           done
           echo "PHP ${{ matrix.version }} (${{ matrix.variant }}): all required modules are present"
+      - name: Export image for dependent jobs
+        uses: docker/build-push-action@v6
+        with:
+          context: ./${{ inputs.image }}
+          file: ./${{ inputs.image }}/Dockerfile.${{ matrix.variant }}
+          platforms: "linux/amd64"
+          outputs: type=oci,dest=/tmp/oci-image,tar=false
+          provenance: false
+          cache-from: type=gha
+          build-args: |
+            PHP_VERSION=${{ matrix.version }}
+            PHP_PATCH=${{ env.PHP_PATCH }}
+            REGISTRY=${{ inputs.registry }}
+            TAG_VERSION=${{ steps.get_tag.outputs.tag }}
+      - name: Upload image for dependent jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}php-${{ matrix.version }}-${{ matrix.variant }}
+          path: /tmp/oci-image
+          retention-days: 1
+          compression-level: 0
       - name: Build and Push
         uses: docker/build-push-action@v6
         with:
@@ -233,6 +259,25 @@ jobs:
       - name: Set repository
         run: echo "REPOSITORY=${{ inputs.registry }}/${{ inputs.image }}" >> $GITHUB_OUTPUT
         id: repository
+      # The images built on top of this one (Dockerfile "FROM ${REGISTRY}/php:...") must use this exact
+      # build. Without push, the registry only holds an older image under the same tag.
+      - name: Find parent image
+        id: parent
+        run: |
+          parent=$(sed -nE 's/^FROM \$\{REGISTRY\}\/php:\$\{PHP_VERSION\}-(.+)\$\{TAG_VERSION\}.*/\1/p' ./${{ inputs.image }}/Dockerfile.${{ matrix.variant }})
+          test -n "$parent"
+          echo "variant=$parent" >> "$GITHUB_OUTPUT"
+          echo "ref=${{ inputs.registry }}/${{ inputs.image }}:${{ matrix.version }}-${parent}${{ steps.get_tag.outputs.tag }}" >> "$GITHUB_OUTPUT"
+      - name: Download parent image
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}php-${{ matrix.version }}-${{ steps.parent.outputs.variant }}
+          path: /tmp/parent-image
+      - name: Use the parent image built in this run
+        id: parent_context
+        run: |
+          digest=$(jq -r '.manifests[0].digest' /tmp/parent-image/index.json)
+          echo "context=${{ steps.parent.outputs.ref }}=oci-layout:///tmp/parent-image@${digest}" >> "$GITHUB_OUTPUT"
       - name: Build image amd64
         uses: docker/build-push-action@v6
         with:
@@ -244,6 +289,8 @@ jobs:
           cache-to: type=gha,mode=max
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -275,6 +322,8 @@ jobs:
           sbom: true
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -375,6 +424,27 @@ jobs:
             echo "$MODULES" | grep -qi "$ext" || { echo "Missing module: $ext"; exit 1; }
           done
           echo "PHP ${{ matrix.version }} (${{ matrix.variant }}): all required modules are present"
+      - name: Export image for dependent jobs
+        uses: docker/build-push-action@v6
+        with:
+          context: ./${{ inputs.image }}
+          file: ./${{ inputs.image }}/Dockerfile.${{ matrix.variant }}
+          platforms: "linux/amd64"
+          outputs: type=oci,dest=/tmp/oci-image,tar=false
+          provenance: false
+          cache-from: type=gha
+          build-args: |
+            PHP_VERSION=${{ matrix.version }}
+            PHP_PATCH=${{ env.PHP_PATCH }}
+            REGISTRY=${{ inputs.registry }}
+            TAG_VERSION=${{ steps.get_tag.outputs.tag }}
+      - name: Upload image for dependent jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}php-${{ matrix.version }}-${{ matrix.variant }}
+          path: /tmp/oci-image
+          retention-days: 1
+          compression-level: 0
       - name: Build and Push
         uses: docker/build-push-action@v6
         with:
@@ -456,6 +526,25 @@ jobs:
       - name: Set repository
         run: echo "REPOSITORY=${{ inputs.registry }}/${{ inputs.image }}" >> $GITHUB_OUTPUT
         id: repository
+      # The images built on top of this one (Dockerfile "FROM ${REGISTRY}/php:...") must use this exact
+      # build. Without push, the registry only holds an older image under the same tag.
+      - name: Find parent image
+        id: parent
+        run: |
+          parent=$(sed -nE 's/^FROM \$\{REGISTRY\}\/php:\$\{PHP_VERSION\}-(.+)\$\{TAG_VERSION\}.*/\1/p' ./${{ inputs.image }}/Dockerfile.${{ matrix.variant }})
+          test -n "$parent"
+          echo "variant=$parent" >> "$GITHUB_OUTPUT"
+          echo "ref=${{ inputs.registry }}/${{ inputs.image }}:${{ matrix.version }}-${parent}${{ steps.get_tag.outputs.tag }}" >> "$GITHUB_OUTPUT"
+      - name: Download parent image
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}php-${{ matrix.version }}-${{ steps.parent.outputs.variant }}
+          path: /tmp/parent-image
+      - name: Use the parent image built in this run
+        id: parent_context
+        run: |
+          digest=$(jq -r '.manifests[0].digest' /tmp/parent-image/index.json)
+          echo "context=${{ steps.parent.outputs.ref }}=oci-layout:///tmp/parent-image@${digest}" >> "$GITHUB_OUTPUT"
       - name: Build image amd64
         uses: docker/build-push-action@v6
         with:
@@ -467,6 +556,8 @@ jobs:
           cache-to: type=gha,mode=max
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -486,6 +577,28 @@ jobs:
             echo "$MODULES" | grep -qi "$ext" || { echo "Missing module: $ext"; exit 1; }
           done
           echo "PHP ${{ matrix.version }} (${{ matrix.variant }}): all required modules are present"
+      - name: Export image for dependent jobs
+        uses: docker/build-push-action@v6
+        with:
+          context: ./${{ inputs.image }}
+          file: ./${{ inputs.image }}/Dockerfile.${{ matrix.variant }}
+          platforms: "linux/amd64"
+          outputs: type=oci,dest=/tmp/oci-image,tar=false
+          provenance: false
+          cache-from: type=gha
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
+          build-args: |
+            PHP_VERSION=${{ matrix.version }}
+            REGISTRY=${{ inputs.registry }}
+            TAG_VERSION=${{ steps.get_tag.outputs.tag }}
+      - name: Upload image for dependent jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}php-${{ matrix.version }}-${{ matrix.variant }}
+          path: /tmp/oci-image
+          retention-days: 1
+          compression-level: 0
       - name: Build and Push
         uses: docker/build-push-action@v6
         with:
@@ -498,6 +611,8 @@ jobs:
           sbom: true
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -567,6 +682,25 @@ jobs:
       - name: Set repository
         run: echo "REPOSITORY=${{ inputs.registry }}/${{ inputs.image }}" >> $GITHUB_OUTPUT
         id: repository
+      # The images built on top of this one (Dockerfile "FROM ${REGISTRY}/php:...") must use this exact
+      # build. Without push, the registry only holds an older image under the same tag.
+      - name: Find parent image
+        id: parent
+        run: |
+          parent=$(sed -nE 's/^FROM \$\{REGISTRY\}\/php:\$\{PHP_VERSION\}-(.+)\$\{TAG_VERSION\}.*/\1/p' ./${{ inputs.image }}/Dockerfile.${{ matrix.variant }})
+          test -n "$parent"
+          echo "variant=$parent" >> "$GITHUB_OUTPUT"
+          echo "ref=${{ inputs.registry }}/${{ inputs.image }}:${{ matrix.version }}-${parent}${{ steps.get_tag.outputs.tag }}" >> "$GITHUB_OUTPUT"
+      - name: Download parent image
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}php-${{ matrix.version }}-${{ steps.parent.outputs.variant }}
+          path: /tmp/parent-image
+      - name: Use the parent image built in this run
+        id: parent_context
+        run: |
+          digest=$(jq -r '.manifests[0].digest' /tmp/parent-image/index.json)
+          echo "context=${{ steps.parent.outputs.ref }}=oci-layout:///tmp/parent-image@${digest}" >> "$GITHUB_OUTPUT"
       - name: Build image amd64
         uses: docker/build-push-action@v6
         with:
@@ -578,6 +712,8 @@ jobs:
           cache-to: type=gha,mode=max
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -609,6 +745,8 @@ jobs:
           sbom: true
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -678,6 +816,25 @@ jobs:
       - name: Set repository
         run: echo "REPOSITORY=${{ inputs.registry }}/${{ inputs.image }}" >> $GITHUB_OUTPUT
         id: repository
+      # The images built on top of this one (Dockerfile "FROM ${REGISTRY}/php:...") must use this exact
+      # build. Without push, the registry only holds an older image under the same tag.
+      - name: Find parent image
+        id: parent
+        run: |
+          parent=$(sed -nE 's/^FROM \$\{REGISTRY\}\/php:\$\{PHP_VERSION\}-(.+)\$\{TAG_VERSION\}.*/\1/p' ./${{ inputs.image }}/Dockerfile.${{ matrix.variant }})
+          test -n "$parent"
+          echo "variant=$parent" >> "$GITHUB_OUTPUT"
+          echo "ref=${{ inputs.registry }}/${{ inputs.image }}:${{ matrix.version }}-${parent}${{ steps.get_tag.outputs.tag }}" >> "$GITHUB_OUTPUT"
+      - name: Download parent image
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}php-${{ matrix.version }}-${{ steps.parent.outputs.variant }}
+          path: /tmp/parent-image
+      - name: Use the parent image built in this run
+        id: parent_context
+        run: |
+          digest=$(jq -r '.manifests[0].digest' /tmp/parent-image/index.json)
+          echo "context=${{ steps.parent.outputs.ref }}=oci-layout:///tmp/parent-image@${digest}" >> "$GITHUB_OUTPUT"
       - name: Build image amd64
         uses: docker/build-push-action@v6
         with:
@@ -689,6 +846,8 @@ jobs:
           cache-to: type=gha,mode=max
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -721,6 +880,8 @@ jobs:
           sbom: true
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -789,6 +950,25 @@ jobs:
       - name: Set repository
         run: echo "REPOSITORY=${{ inputs.registry }}/${{ inputs.image }}" >> $GITHUB_OUTPUT
         id: repository
+      # The images built on top of this one (Dockerfile "FROM ${REGISTRY}/php:...") must use this exact
+      # build. Without push, the registry only holds an older image under the same tag.
+      - name: Find parent image
+        id: parent
+        run: |
+          parent=$(sed -nE 's/^FROM \$\{REGISTRY\}\/php:\$\{PHP_VERSION\}-(.+)\$\{TAG_VERSION\}.*/\1/p' ./${{ inputs.image }}/Dockerfile.${{ matrix.variant }})
+          test -n "$parent"
+          echo "variant=$parent" >> "$GITHUB_OUTPUT"
+          echo "ref=${{ inputs.registry }}/${{ inputs.image }}:${{ matrix.version }}-${parent}${{ steps.get_tag.outputs.tag }}" >> "$GITHUB_OUTPUT"
+      - name: Download parent image
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}php-${{ matrix.version }}-${{ steps.parent.outputs.variant }}
+          path: /tmp/parent-image
+      - name: Use the parent image built in this run
+        id: parent_context
+        run: |
+          digest=$(jq -r '.manifests[0].digest' /tmp/parent-image/index.json)
+          echo "context=${{ steps.parent.outputs.ref }}=oci-layout:///tmp/parent-image@${digest}" >> "$GITHUB_OUTPUT"
       - name: Build image amd64
         uses: docker/build-push-action@v6
         with:
@@ -800,6 +980,8 @@ jobs:
           cache-to: type=gha,mode=max
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -830,6 +1012,8 @@ jobs:
           sbom: true
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -898,6 +1082,25 @@ jobs:
       - name: Set repository
         run: echo "REPOSITORY=${{ inputs.registry }}/${{ inputs.image }}" >> $GITHUB_OUTPUT
         id: repository
+      # The images built on top of this one (Dockerfile "FROM ${REGISTRY}/php:...") must use this exact
+      # build. Without push, the registry only holds an older image under the same tag.
+      - name: Find parent image
+        id: parent
+        run: |
+          parent=$(sed -nE 's/^FROM \$\{REGISTRY\}\/php:\$\{PHP_VERSION\}-(.+)\$\{TAG_VERSION\}.*/\1/p' ./${{ inputs.image }}/Dockerfile.${{ matrix.variant }})
+          test -n "$parent"
+          echo "variant=$parent" >> "$GITHUB_OUTPUT"
+          echo "ref=${{ inputs.registry }}/${{ inputs.image }}:${{ matrix.version }}-${parent}${{ steps.get_tag.outputs.tag }}" >> "$GITHUB_OUTPUT"
+      - name: Download parent image
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}php-${{ matrix.version }}-${{ steps.parent.outputs.variant }}
+          path: /tmp/parent-image
+      - name: Use the parent image built in this run
+        id: parent_context
+        run: |
+          digest=$(jq -r '.manifests[0].digest' /tmp/parent-image/index.json)
+          echo "context=${{ steps.parent.outputs.ref }}=oci-layout:///tmp/parent-image@${digest}" >> "$GITHUB_OUTPUT"
       - name: Build image amd64
         uses: docker/build-push-action@v6
         with:
@@ -909,6 +1112,8 @@ jobs:
           cache-to: type=gha,mode=max
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -940,6 +1145,8 @@ jobs:
           sbom: true
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -1009,6 +1216,25 @@ jobs:
       - name: Set repository
         run: echo "REPOSITORY=${{ inputs.registry }}/${{ inputs.image }}" >> $GITHUB_OUTPUT
         id: repository
+      # The images built on top of this one (Dockerfile "FROM ${REGISTRY}/php:...") must use this exact
+      # build. Without push, the registry only holds an older image under the same tag.
+      - name: Find parent image
+        id: parent
+        run: |
+          parent=$(sed -nE 's/^FROM \$\{REGISTRY\}\/php:\$\{PHP_VERSION\}-(.+)\$\{TAG_VERSION\}.*/\1/p' ./${{ inputs.image }}/Dockerfile.${{ matrix.variant }})
+          test -n "$parent"
+          echo "variant=$parent" >> "$GITHUB_OUTPUT"
+          echo "ref=${{ inputs.registry }}/${{ inputs.image }}:${{ matrix.version }}-${parent}${{ steps.get_tag.outputs.tag }}" >> "$GITHUB_OUTPUT"
+      - name: Download parent image
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}php-${{ matrix.version }}-${{ steps.parent.outputs.variant }}
+          path: /tmp/parent-image
+      - name: Use the parent image built in this run
+        id: parent_context
+        run: |
+          digest=$(jq -r '.manifests[0].digest' /tmp/parent-image/index.json)
+          echo "context=${{ steps.parent.outputs.ref }}=oci-layout:///tmp/parent-image@${digest}" >> "$GITHUB_OUTPUT"
       - name: Build image amd64
         uses: docker/build-push-action@v6
         with:
@@ -1020,6 +1246,8 @@ jobs:
           cache-to: type=gha,mode=max
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -1050,6 +1278,8 @@ jobs:
           sbom: true
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -1119,6 +1349,25 @@ jobs:
       - name: Set repository
         run: echo "REPOSITORY=${{ inputs.registry }}/${{ inputs.image }}" >> $GITHUB_OUTPUT
         id: repository
+      # The images built on top of this one (Dockerfile "FROM ${REGISTRY}/php:...") must use this exact
+      # build. Without push, the registry only holds an older image under the same tag.
+      - name: Find parent image
+        id: parent
+        run: |
+          parent=$(sed -nE 's/^FROM \$\{REGISTRY\}\/php:\$\{PHP_VERSION\}-(.+)\$\{TAG_VERSION\}.*/\1/p' ./${{ inputs.image }}/Dockerfile.${{ matrix.variant }})
+          test -n "$parent"
+          echo "variant=$parent" >> "$GITHUB_OUTPUT"
+          echo "ref=${{ inputs.registry }}/${{ inputs.image }}:${{ matrix.version }}-${parent}${{ steps.get_tag.outputs.tag }}" >> "$GITHUB_OUTPUT"
+      - name: Download parent image
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}php-${{ matrix.version }}-${{ steps.parent.outputs.variant }}
+          path: /tmp/parent-image
+      - name: Use the parent image built in this run
+        id: parent_context
+        run: |
+          digest=$(jq -r '.manifests[0].digest' /tmp/parent-image/index.json)
+          echo "context=${{ steps.parent.outputs.ref }}=oci-layout:///tmp/parent-image@${digest}" >> "$GITHUB_OUTPUT"
       - name: Build image amd64
         uses: docker/build-push-action@v6
         with:
@@ -1130,6 +1379,8 @@ jobs:
           cache-to: type=gha,mode=max
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
@@ -1161,6 +1412,8 @@ jobs:
           sbom: true
           tags: |
             ${{ steps.tags.outputs.tags }}
+          build-contexts: |
+            ${{ steps.parent_context.outputs.context }}
           build-args: |
             PHP_VERSION=${{ matrix.version }}
             REGISTRY=${{ inputs.registry }}
