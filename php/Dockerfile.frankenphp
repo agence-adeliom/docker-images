@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 ARG PHP_VERSION
+# Exact patch release, e.g. 8.4.29 (see php/versions.json)
+ARG PHP_PATCH
 ARG REGISTRY
-FROM dunglas/frankenphp:php${PHP_VERSION}
+FROM dunglas/frankenphp:php${PHP_PATCH}
 
 LABEL org.opencontainers.image.source=https://github.com/agence-adeliom/docker-images/tree/main/php
 LABEL org.opencontainers.image.licenses="MIT"
@@ -9,13 +11,8 @@ LABEL org.opencontainers.image.authors="Adeliom https://adeliom.com"
 LABEL org.opencontainers.image.title="PHP ${PHP_VERSION} - FrankenPHP"
 LABEL org.opencontainers.image.description="PHP ${PHP_VERSION} Docker image with FrankenPHP"
 
-# PHP security release of 2026-12-17 (8.2.37, 8.3.38, 8.4.29, 8.5.14),
-# see https://www.php.net/ChangeLog-8.php. Previous floor: release of 2026-11-19 (18 CVEs incl. CVE-2026-115560, CVE-2026-129538).
-# The base image is pulled by minor version only (php:8.x-*), so a build made before Docker Hub
-# republishes it would silently ship a vulnerable PHP while still passing the "PHP 8.x" CI check.
-# Refuse to build below the first fixed patch release of each branch; bump these on the next security release.
-RUN php -r '$fixed = ["8.2" => "8.2.37", "8.3" => "8.3.38", "8.4" => "8.4.29", "8.5" => "8.5.14"][PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION] ?? null; \
-    if ($fixed === null || version_compare(PHP_VERSION, $fixed, "<")) { fwrite(STDERR, "PHP " . PHP_VERSION . " is older than the fixed release " . ($fixed ?? "(none: branch no longer supported)") . "\n"); exit(1); }'
+# The exact PHP patch release (PHP_PATCH) comes from php/versions.json: bump it there on each PHP
+# release. Rebuilding without a change only picks up the OS fixes Docker Hub republished under that tag.
 
 ARG USER="www-data"
 ARG UID="1000"

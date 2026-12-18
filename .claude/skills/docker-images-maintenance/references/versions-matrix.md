@@ -4,7 +4,7 @@
 
 ## PHP
 
-| Variante | Versions dans `build_php.yml` (CI) | Versions dans le `Makefile` racine |
+| Variante | Versions dans `php/versions.json` (CI) | Versions dans le `Makefile` racine |
 |---|---|---|
 | `cli`, `fpm` (job `base`) | 8.2, 8.3, 8.4, 8.5 | 8.1, 8.2, 8.3, 8.4, 8.5 (8.1 en plus, local seulement) |
 | `apache` | 8.2, 8.3, 8.4, 8.5 | 8.2, 8.3, 8.4 (pas de cible `php-apache@8.5` hors mode debug) |
@@ -16,11 +16,17 @@
 
 ⚠️ **Incohérence connue** : le `Makefile` racine n'expose pas de cible directe pour builder `apache`/`nginx`/`frankenphp` en 8.5 (ou `frankenphp` en 8.4) alors que la CI les construit et les publie bien. Pour builder ces combinaisons en local il faut passer par `cd php && make <variant>@<version>` (le `php/Makefile` sous-jacent, lui, n'a pas cette limite) plutôt que par les raccourcis `php-<variant>@<version>` du Makefile racine. À harmoniser lors d'une revue trimestrielle plutôt que de supposer que les deux Makefiles et la CI sont synchronisés.
 
-### Version patch minimale (garde de build)
+### Patch exact (`php/versions.json`)
 
-`php/Dockerfile.cli`, `php/Dockerfile.fpm` et `php/Dockerfile.frankenphp` refusent de builder si la base image embarque un PHP plus ancien que 8.2.37 / 8.3.38 / 8.4.29 / 8.5.14 (release de sécurité du 2026-12-17 ; plancher précédent : release du 2026-11-19, 18 CVE dont CVE-2026-115560 et CVE-2026-129538). Les autres variantes héritent de ces trois images. À remonter à chaque release de sécurité PHP ; conséquence : 8.1 n'est plus buildable en local (aucun correctif upstream).
+`php/versions.json` associe chaque version mineure à son patch exact, par exemple `"8.4": { "php": "8.4.29", "frankenphp": "8.4.29" }`. État au 2026-12-18 : 8.2.37, 8.3.38, 8.4.29, 8.5.14 (release de sécurité du 2026-12-17).
 
-Sources de vérité : `.github/workflows/build_php.yml` (matrices `matrix.version`) pour ce qui est réellement publié ; `Makefile` et `php/Makefile` pour ce qui est buildable en local.
+- `php/Dockerfile.cli`, `php/Dockerfile.fpm` et `php/Dockerfile.frankenphp` tirent `php:${PHP_PATCH}-*-alpine` et `dunglas/frankenphp:php${PHP_PATCH}`. Les autres variantes héritent de ces trois images.
+- La clé `frankenphp` est séparée : FrankenPHP peut suivre dans une 2e release si son image sort après `php` alpine.
+- Une montée de version PHP se fait en modifiant ce fichier, puis en publiant une release. Relancer le job sans changement ne récupère que les correctifs de l'OS republiés sous le même tag.
+- Le test CI de chaque job vérifie que `php -v` affiche exactement ce patch.
+- Choix du patch exact plutôt que du digest (décision du 2026-12-18) : un digest imposerait 12 empreintes à maintenir et un commit à chaque correctif Alpine.
+
+Sources de vérité : `php/versions.json` pour les versions publiées par la CI (`build_php.yml` lit ce fichier dans son job `versions`) et pour `php/Makefile` ; `Makefile` racine pour les raccourcis locaux.
 
 ## Redis
 
