@@ -14,6 +14,7 @@ jobs:
     uses: ./.github/workflows/build_php.yml
     secrets: inherit
     with:
+      artifact_prefix: dockerhub-
       image: php
       registry: adeliom
       image_suffix: '-{{latest_release_tag}}'
@@ -40,6 +41,7 @@ jobs:
     uses: ./.github/workflows/build_php.yml
     secrets: inherit
     with:
+      artifact_prefix: ghcr-
       image: php
       registry: ghcr.io/agence-adeliom
       image_suffix: '-{{latest_release_tag}}'
