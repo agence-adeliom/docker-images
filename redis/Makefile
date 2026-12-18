@@ -17,6 +17,9 @@ help: ## Show this help message
 .DEFAULT_GOAL := help
 
 # Variables
+# Versions built by the CI, from redis/versions.json (kept sorted by update_redis_versions.py)
+REDIS_VERSIONS := $(shell tr -d '[]",' < versions.json)
+REDIS_LATEST := $(lastword $(REDIS_VERSIONS))
 REDIS_VERSION ?= 7.4
 IMAGE_NAME := adeliom/redis
 CONTAINER_NAME := adeliom_redis_test
@@ -37,10 +40,9 @@ build: ## Build Redis image locally
 
 build-all: ## Build all Redis versions
 	@echo "$(BLUE)Building all Redis versions...$(NC)"
-	$(MAKE) build REDIS_VERSION=6.2
-	$(MAKE) build REDIS_VERSION=7.0
-	$(MAKE) build REDIS_VERSION=7.2
-	$(MAKE) build REDIS_VERSION=7.4
+	@for version in $(REDIS_VERSIONS); do \
+		$(MAKE) build REDIS_VERSION=$$version || exit 1; \
+	done
 	@echo "$(GREEN)✓ All images built successfully$(NC)"
 
 build-nc: ## Build without cache
@@ -190,7 +192,7 @@ test-persistence: ## Test data persistence
 
 test-all-versions: ## Test all Redis versions
 	@echo "$(BLUE)Testing all Redis versions...$(NC)"
-	@for version in 6.2 7.0 7.2 7.4; do \
+	@for version in $(REDIS_VERSIONS); do \
 		echo "$(BLUE)Testing Redis $$version...$(NC)"; \
 		$(MAKE) build REDIS_VERSION=$$version; \
 		$(MAKE) run REDIS_VERSION=$$version; \
@@ -263,10 +265,7 @@ clean-all: ## Clean everything (containers, images, volumes)
 	@echo "$(RED)Cleaning everything...$(NC)"
 	@docker stop $(CONTAINER_NAME) 2>/dev/null || true
 	@docker rm $(CONTAINER_NAME) 2>/dev/null || true
-	@docker rmi $(IMAGE_NAME):6.2 2>/dev/null || true
-	@docker rmi $(IMAGE_NAME):7.0 2>/dev/null || true
-	@docker rmi $(IMAGE_NAME):7.2 2>/dev/null || true
-	@docker rmi $(IMAGE_NAME):7.4 2>/dev/null || true
+	@for version in $(REDIS_VERSIONS); do docker rmi $(IMAGE_NAME):$$version 2>/dev/null || true; done
 	@docker rmi $(IMAGE_NAME):latest 2>/dev/null || true
 	@docker volume rm redis_data 2>/dev/null || true
 	@docker volume rm redis_logs 2>/dev/null || true
@@ -294,37 +293,18 @@ release: build-nc push ## Build and push image
 
 # ========== QUICK COMMANDS ==========
 
-6.2: ## Quick build and test Redis 6.2
-	@$(MAKE) build REDIS_VERSION=6.2
-	@$(MAKE) run REDIS_VERSION=6.2
-	@$(MAKE) test REDIS_VERSION=6.2
+# One target per version of versions.json: make 6.2, make 8.12...
+.PHONY: versions $(REDIS_VERSIONS) latest
 
-7.0: ## Quick build and test Redis 7.0
-	@$(MAKE) build REDIS_VERSION=7.0
-	@$(MAKE) run REDIS_VERSION=7.0
-	@$(MAKE) test REDIS_VERSION=7.0
+versions: ## List the Redis versions (make <version> to build and test one)
+	@echo "$(REDIS_VERSIONS)"
 
-7.2: ## Quick build and test Redis 7.2
-	@$(MAKE) build REDIS_VERSION=7.2
-	@$(MAKE) run REDIS_VERSION=7.2
-	@$(MAKE) test REDIS_VERSION=7.2
+$(REDIS_VERSIONS):
+	@$(MAKE) build REDIS_VERSION=$@
+	@$(MAKE) run REDIS_VERSION=$@
+	@$(MAKE) test REDIS_VERSION=$@
 
-7.4: ## Quick build and test Redis 7.4
-	@$(MAKE) build REDIS_VERSION=7.4
-	@$(MAKE) run REDIS_VERSION=7.4
-	@$(MAKE) test REDIS_VERSION=7.4
-
-8.2: ## Quick build and test Redis 8.2
-	@$(MAKE) build REDIS_VERSION=8.2
-	@$(MAKE) run REDIS_VERSION=8.2
-	@$(MAKE) test REDIS_VERSION=8.2
-
-8.4: ## Quick build and test Redis 8.4
-	@$(MAKE) build REDIS_VERSION=8.4
-	@$(MAKE) run REDIS_VERSION=8.4
-	@$(MAKE) test REDIS_VERSION=8.4
-
-latest: 8.4 ## Build and test latest version
+latest: $(REDIS_LATEST) ## Build and test the highest version
 
 # ========== DEBUG COMMANDS ==========
 

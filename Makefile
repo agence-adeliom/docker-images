@@ -150,23 +150,8 @@ php-clean: ## Clean all PHP images
 redis-help: ## Show Redis commands
 	@cd redis && make help
 
-redis@6.2: ## Build & test Redis 6.2
-	@cd redis && make 6.2
-
-redis@7.0: ## Build & test Redis 7.0
-	@cd redis && make 7.0
-
-redis@7.2: ## Build & test Redis 7.2
-	@cd redis && make 7.2
-
-redis@7.4: ## Build & test Redis 7.4
-	@cd redis && make 7.4
-
-redis@8.2: ## Build & test Redis 8.2
-	@cd redis && make 8.2
-
-redis@8.4: ## Build & test Redis 8.4
-	@cd redis && make 8.4
+redis@%: ## Build & test one Redis version of redis/versions.json (make redis@7.4)
+	@cd redis && make $*
 
 redis-latest: ## Build & test Redis latest
 	@cd redis && make latest

@@ -26,6 +26,7 @@
 ├── redis/
 │   ├── Makefile
 │   ├── Dockerfile               # FROM redis:${REDIS_VERSION}-alpine
+│   ├── versions.json            # versions Redis construites (matrice de build_redis.yml)
 │   └── config/                  # redis.conf (default/dev/prod), entrypoint, healthcheck
 ├── test/                        # fichiers PHP de test montés dans les images pour vérif manuelle
 └── .github/
@@ -35,7 +36,7 @@
     │   ├── manual_build.yml     # workflow_dispatch : déclenche build_php/build_redis à la demande
     │   ├── ci_publish_release.yml # déclenché sur `release: published` : build + push + MAJ des README Docker Hub
     │   └── check_redis_versions.yml # cron hebdo : détecte nouvelles versions Redis, ouvre une PR
-    ├── scripts/update_redis_versions.py # logique de détection de version utilisée par check_redis_versions.yml
+    ├── scripts/update_redis_versions.py # détecte les versions et met à jour redis/versions.json (check_redis_versions.yml)
     └── dependabot.yml            # bump quotidien des GitHub Actions (package-ecosystem: github-actions)
 ```
 

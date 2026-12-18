@@ -32,12 +32,25 @@ permissions:
   packages: write
 
 jobs:
+  # The version list lives in redis/versions.json, not in this file: check_redis_versions.yml
+  # updates it, and GITHUB_TOKEN is not allowed to push changes to .github/workflows/.
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.read.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read Redis versions
+        id: read
+        run: echo "versions=$(jq -c . redis/versions.json)" >> "$GITHUB_OUTPUT"
+
   redis:
+    needs: [versions]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        version: ["6.2", "7.0", "7.2", "7.4", "8.2", "8.4", "8.6", "8.8", "8.10"]
+        version: ${{ fromJSON(needs.versions.outputs.versions) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,17 +101,27 @@ jobs:
 
       - name: Set Docker tags
         id: tags
+        env:
+          VERSIONS: ${{ needs.versions.outputs.versions }}
+          VERSION: ${{ matrix.version }}
         run: |
+          major_version="${VERSION%%.*}"
+          # Highest X.Y of redis/versions.json, overall and within this major version.
+          # Only that job pushes the shared tag, so parallel jobs no longer overwrite each other.
+          highest=$(jq -r 'sort_by(split(".") | map(tonumber)) | last' <<< "$VERSIONS")
+          highest_in_major=$(jq -r --arg major "$major_version" \
+            'map(select(split(".")[0] == $major)) | sort_by(split(".") | map(tonumber)) | last' <<< "$VERSIONS")
           {
             echo 'tags<<EOF'
             echo "${{ steps.image_tag.outputs.IMAGE_TAG }}${{ steps.get_tag.outputs.tag }}"
-            # Tag "latest" pour la version 7.4
-            if [ "${{ matrix.version }}" = "7.4" ] && [ "${{ inputs.image_suffix }}" != "-dev" ]; then
+            # "latest" follows the highest Redis version
+            if [ "$VERSION" = "$highest" ] && [ "${{ inputs.image_suffix }}" != "-dev" ]; then
               echo "${{ inputs.registry }}/${{ inputs.image }}:latest"
             fi
-            # Tags majeurs (6, 7)
-            major_version=$(echo "${{ matrix.version }}" | cut -d. -f1)
-            echo "${{ inputs.registry }}/${{ inputs.image }}:${major_version}${{ steps.get_tag.outputs.tag }}"
+            # Major tag (6, 7, 8...) on the highest minor of each major version
+            if [ "$VERSION" = "$highest_in_major" ]; then
+              echo "${{ inputs.registry }}/${{ inputs.image }}:${major_version}${{ steps.get_tag.outputs.tag }}"
+            fi
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
 
